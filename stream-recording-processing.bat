@@ -1,9 +1,13 @@
 @echo off
 REM Check if a file was provided
 IF "%~1"=="" (
-    echo Usage: %~nx0 filename
+  echo Usage: %~nx0 filename [--split]
     exit /b 1
 )
+
+set "DO_SPLIT=0"
+if /I "%~2"=="--split" set "DO_SPLIT=1"
+if /I "%~2"=="-split" set "DO_SPLIT=1"
 
 REM Store the input file in a variable
 set "INPUT_FILE=%~1"
@@ -48,9 +52,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "  $chapters += [pscustomobject]@{ Start = $seconds; Title = $title };" ^
   "  $index++;" ^
   "}" ^
+  "$enableSplit = '%DO_SPLIT%' -eq '1';" ^
   "$out | Set-Content -Path '%CHAPTERS_FILE%' -Encoding UTF8;" ^
   "$switchPoints = @($chapters | Where-Object { $_.Title -ieq 'Game switch' } | ForEach-Object { $_.Start } | Sort-Object -Unique);" ^
-  "if ($switchPoints.Count -gt 0) {" ^
+  "if ($enableSplit -and $switchPoints.Count -gt 0) {" ^
   "  if (-not (Test-Path '%OUTPUT_FILE%')) { Write-Error 'MP4 output not found for splitting.'; exit 3 }" ^
   "  $durationRaw = (& ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 '%OUTPUT_FILE%').Trim();" ^
   "  if (-not $durationRaw) { Write-Error 'Unable to get output duration for splitting.'; exit 4 }" ^
@@ -61,8 +66,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "    $start = [double]$starts[$i];" ^
   "    $end = if ($i -lt ($starts.Count - 1)) { [double]$starts[$i + 1] } else { $totalDuration };" ^
   "    if ($end -le $start) { continue }" ^
+  "    $segmentDuration = ($end - $start);" ^
   "    $partFile = Join-Path '%OUTPUT_DIR%' ('%BASENAME%-part{0:00}.mp4' -f ($i + 1));" ^
-  "    & ffmpeg -y -v error -ss ('{0:F3}' -f $start) -to ('{0:F3}' -f $end) -i '%OUTPUT_FILE%' -map 0 -c copy $partFile;" ^
+  "    & ffmpeg -y -v error -ss ('{0:F3}' -f $start) -i '%OUTPUT_FILE%' -t ('{0:F3}' -f $segmentDuration) -map 0 -c copy -avoid_negative_ts make_zero -fflags +genpts -reset_timestamps 1 $partFile;" ^
   "    if ($LASTEXITCODE -ne 0) { Write-Error ('Failed to create part file: ' + $partFile); exit 5 }" ^
   "    $partChapterFile = Join-Path '%OUTPUT_DIR%' ('%BASENAME%-part{0:00}-chapters.txt' -f ($i + 1));" ^
   "    $partChapterLines = @();" ^
@@ -82,6 +88,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command ^
   "  }" ^
   "  Write-Host ('Split files exported to: %OUTPUT_DIR% (%BASENAME%-partXX.mp4)');" ^
   "  Write-Host ('Part chapter files exported to: %OUTPUT_DIR% (%BASENAME%-partXX-chapters.txt)');" ^
+  "} elseif ((-not $enableSplit) -and $switchPoints.Count -gt 0) {" ^
+  "  Write-Host 'Split points detected, but splitting is disabled. Re-run with --split to enable it.';" ^
   "}"
 
 if errorlevel 1 (
