@@ -1,13 +1,20 @@
 @echo off
 REM Check if a file was provided
 IF "%~1"=="" (
-  echo Usage: %~nx0 filename [--split]
+  echo Usage: %~nx0 filename [--split] [--chapters-only]
     exit /b 1
 )
 
 set "DO_SPLIT=0"
-if /I "%~2"=="--split" set "DO_SPLIT=1"
-if /I "%~2"=="-split" set "DO_SPLIT=1"
+set "CHAPTERS_ONLY=0"
+for %%F in (%*) do (
+  if /I "%%~F"=="--split" set "DO_SPLIT=1"
+  if /I "%%~F"=="-split" set "DO_SPLIT=1"
+  if /I "%%~F"=="--chapters-only" set "CHAPTERS_ONLY=1"
+  if /I "%%~F"=="-chapters-only" set "CHAPTERS_ONLY=1"
+)
+REM Splitting needs the MP4, so chapters-only mode turns it off
+if "%CHAPTERS_ONLY%"=="1" set "DO_SPLIT=0"
 
 REM Store the input file in a variable
 set "INPUT_FILE=%~1"
@@ -22,7 +29,9 @@ set "TMP_CHAPTERS=%TEMP%\%BASENAME%_chapters_%RANDOM%.tmp"
 
 mkdir "D:\Stream" 2>nul
 
-if exist "%OUTPUT_FILE%" (
+if "%CHAPTERS_ONLY%"=="1" (
+  echo Chapters-only mode. Skipping MP4 generation.
+) else if exist "%OUTPUT_FILE%" (
   echo Output already exists. Skipping MP4 generation: "%OUTPUT_FILE%"
 ) else (
   ffmpeg -i "%INPUT_FILE%" -map 0:v -map 0:s? -map 0:d? -map 0:a:5 -c:v copy -c:a copy "%OUTPUT_FILE%"
